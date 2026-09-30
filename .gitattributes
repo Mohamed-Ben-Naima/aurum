@@ -1,0 +1,3 @@
+# Aurum.html's CSP pins the inline script by hash; line endings must never change.
+* text=auto eol=lf
+*.png binary

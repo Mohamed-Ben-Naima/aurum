@@ -1,0 +1,9 @@
+# Backups and exports contain your financial data — never commit them.
+*.aurum
+aurum-*.csv
+*.csv
+
+node_modules/
+.DS_Store
+Thumbs.db
+.claude/
