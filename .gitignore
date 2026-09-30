@@ -7,3 +7,7 @@ node_modules/
 .DS_Store
 Thumbs.db
 .claude/
+
+# Your ledger file lives here. It is encrypted, but it is still yours: never commit it.
+data/*
+!data/.gitkeep

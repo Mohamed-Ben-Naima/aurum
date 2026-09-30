@@ -52,6 +52,21 @@ function shellNav() {
   setDiscreet(false);
 }
 
+/** The rail's status line always says where your data is being kept. */
+function updateSeal() {
+  const seal = $('.seal');
+  if (!seal) return;
+  let text = 'Encrypted in this browser', tone = '';
+  if (FileStore.active) text = `Saved to ${FileStore.name}`;
+  else if (FileStore.failed) { text = `Can’t write to ${FileStore.name}`; tone = 'bad'; }
+  else if (FileStore.needsPermission) { text = `${FileStore.name} needs permission`; tone = 'warn'; }
+  seal.querySelector('span').textContent = text;
+  seal.dataset.tone = tone;
+  seal.dataset.tip = FileStore.active
+    ? 'Every change is encrypted and written to your ledger file and to this browser.'
+    : FileStore.linked ? 'Open Settings to fix saving to your ledger file.' : 'Tip: save to a file in Settings so clearing the browser can’t erase your data.';
+}
+
 function setDiscreet(on) {
   document.documentElement.classList.toggle('discreet', on);
   const b = $('#discreet-btn');
@@ -80,7 +95,7 @@ function showSetup() {
   const cur = guessCurrency();
   showGate(`${hallmark}
     <h1 class="gate-title">Aurum</h1>
-    <p class="gate-sub">A private ledger for your money. It lives only in this browser, encrypted with a passcode only you know.</p>
+    <p class="gate-sub">A private ledger for your money, encrypted with a passcode only you know. Nothing ever leaves this computer.</p>
     <form id="setup" class="gate-form" novalidate>
       <div class="row2">
         <label class="fld"><span>Your first name</span><input class="in" id="su-name" maxlength="40" autocomplete="given-name" placeholder="Optional" autofocus></label>
@@ -89,18 +104,28 @@ function showSetup() {
       <label class="fld"><span>Passcode</span><input class="in" type="password" id="su-pass" autocomplete="new-password" minlength="6" placeholder="At least 6 characters"></label>
       <div class="strength" id="su-str" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <label class="fld"><span>Repeat passcode</span><input class="in" type="password" id="su-pass2" autocomplete="new-password"></label>
+      ${FileStore.supported ? `<label class="check"><input type="checkbox" id="su-file" checked><span><b>Also save to a file on this computer</b> (recommended). You’ll choose where, for example <i>Documents\\Aurum\\data</i>. Clearing the browser can’t touch it.</span></label>` : ''}
       <label class="check"><input type="checkbox" id="su-sample" checked><span>Add sample entries so you can explore. You can remove them in Settings.</span></label>
       <p class="warn-line">${icon('shield', 'xs')} There’s no reset. If you forget the passcode, the data can’t be recovered, not even by you.</p>
       <p class="err" id="su-err" role="alert"></p>
       <button class="btn primary wide" id="su-ok">Create my vault</button>
     </form>
-    <p class="gate-links"><button class="linkbtn" data-gate="restore">Restore from a backup file</button></p>`);
+    <p class="gate-links">${FileStore.supported ? '<button class="linkbtn" data-gate="open-file">Open my ledger file</button>' : ''}<button class="linkbtn" data-gate="restore">Restore from a backup</button></p>`);
   bindStrength($('#su-pass'), $('#su-str'));
   $('#setup').addEventListener('submit', async e => {
     e.preventDefault();
     const p1 = $('#su-pass').value, p2 = $('#su-pass2').value, err = $('#su-err'), btn = $('#su-ok');
     const problem = passProblem(p1, p2);
     if (problem) { err.textContent = problem; return; }
+    // The file picker must open straight from the click, before the slow key derivation.
+    if ($('#su-file')?.checked && !FileStore.linked) {
+      try {
+        if (!(await FileStore.create())) { err.textContent = 'Choose where to save the file, or untick “Also save to a file”.'; return; }
+      } catch {
+        err.textContent = 'The browser wouldn’t open the file picker. Untick “Also save to a file” to continue.';
+        return;
+      }
+    }
     btn.disabled = true; btn.textContent = 'Encrypting…';
     const data = newData({ name: $('#su-name').value.trim(), currency: $('#su-cur').value });
     if ($('#su-sample').checked) addSampleData(data);
@@ -108,7 +133,7 @@ function showSetup() {
       await Vault.create(p1, data);
       enter(data);
     } catch {
-      err.textContent = 'This browser blocked storage. Allow site data for this page and try again.';
+      err.textContent = 'Couldn’t save anywhere. Allow site data for this page, or save to a file, and try again.';
       btn.disabled = false; btn.textContent = 'Create my vault';
     }
   });
@@ -123,8 +148,9 @@ function showLock(message = '') {
       <label class="fld"><span class="sr">Passcode</span><input class="in big" type="password" id="ul-pass" autocomplete="current-password" placeholder="Passcode" autofocus></label>
       <p class="err" id="ul-err" role="alert"></p>
       <button class="btn primary wide" id="ul-ok">Unlock</button>
+      ${FileStore.linked ? `<p class="file-line">${icon('shield', 'xs')} Saving to <b>${esc(FileStore.name)}</b></p>` : ''}
     </form>
-    <p class="gate-links"><button class="linkbtn" data-gate="restore">Restore a backup</button><button class="linkbtn subtle" data-gate="forgot">Forgot passcode</button></p>`);
+    <p class="gate-links">${FileStore.supported ? '<button class="linkbtn" data-gate="open-file">Open a ledger file</button>' : ''}<button class="linkbtn" data-gate="restore">Restore a backup</button><button class="linkbtn subtle" data-gate="forgot">Forgot passcode</button></p>`);
 
   const err = $('#ul-err'), btn = $('#ul-ok'), input = $('#ul-pass');
   const tick = () => {
@@ -146,6 +172,7 @@ function showLock(message = '') {
     if (Vault.guard.remaining() > 0 || !input.value) return;
     btn.disabled = true; btn.textContent = 'Unlocking…'; err.textContent = '';
     try {
+      if (FileStore.linked) await FileStore.ensure(); // asks once per visit if the browser needs it
       const data = await Vault.unlock(input.value);
       Vault.guard.clear();
       clearInterval(lockTicker);
@@ -187,6 +214,29 @@ async function restoreFromGate() {
   toast('Backup restored');
 }
 
+/** Open a ledger file (e.g. after the browser was cleared, or on a new computer) and keep saving to it. */
+async function openLedgerFromGate() {
+  let env;
+  try {
+    env = await FileStore.open();
+  } catch (e) {
+    toast(e.message || 'Couldn’t open that file.');
+    return;
+  }
+  if (!env) return;
+  const res = await passBox({
+    title: `Open ${FileStore.name}`, body: 'Enter the passcode for this ledger.', ok: 'Open',
+    check: pass => Vault.unseal(env, pass),
+  });
+  if (!res) return;
+  const data = sanitize(res.data);
+  await Vault.adopt(res.session, data);
+  Vault.guard.clear();
+  clearInterval(lockTicker);
+  enter(data);
+  toast(`Opened ${FileStore.name}. Changes save to it automatically.`);
+}
+
 async function readBackupFile() {
   const file = await pickFile('.aurum,.json,application/json');
   if (!file) return null;
@@ -204,11 +254,12 @@ async function readBackupFile() {
 async function forgotFlow() {
   const ok = await confirmBox({
     title: 'Start over?',
-    body: 'Without the passcode the data can’t be decrypted by anyone. Starting over permanently erases the vault in this browser. If you have a backup and remember its passcode, restore that instead.',
+    body: 'Without the passcode the data can’t be decrypted by anyone. Starting over erases the vault in this browser and stops saving to the ledger file (the file itself stays on disk). If you have a backup and remember its passcode, restore that instead.',
     ok: 'Erase and start over', danger: true, typed: 'erase',
   });
   if (!ok) return;
   Vault.erase();
+  await FileStore.unlink();
   showSetup();
 }
 
@@ -228,7 +279,9 @@ function enter(raw) {
   $('#fab').hidden = false;
   setDiscreet(S.data.settings.discreet);
   const posted = postRecurring();
+  if (FileStore.active) scheduleSave(); // bring the file up to date with whichever copy was newer
   render();
+  updateSeal();
   $('#main').focus({ preventScroll: true });
   bumpIdle();
   if (posted) setTimeout(() => toast(`${posted} repeating entr${posted === 1 ? 'y was' : 'ies were'} posted since your last visit.`), 600);
@@ -357,16 +410,37 @@ const ACT = {
     download(`aurum-${today()}.csv`, '﻿' + rows.map(r => r.join(',')).join('\r\n'), 'text/csv;charset=utf-8');
     toast('CSV exported');
   },
+  'file-link': async () => {
+    let picked;
+    try { picked = await FileStore.create(); } catch { toast('The browser wouldn’t open the file picker.'); return; }
+    if (!picked) return;
+    await flushSave();
+    await Vault.save(S.data);
+    render();
+    toast(FileStore.active ? `Saving to ${FileStore.name}` : 'Couldn’t write to that file. Try another folder.');
+  },
+  'file-allow': async () => {
+    if (await FileStore.ensure()) { await Vault.save(S.data); render(); toast(`Saving to ${FileStore.name} again`); }
+    else toast('Permission not given. Changes are only saved in this browser.');
+  },
+  'file-unlink': async () => {
+    const ok = await confirmBox({ title: `Stop saving to ${FileStore.name}?`, body: 'The file stays on disk but stops receiving changes. Your data stays in this browser.', ok: 'Stop saving to file' });
+    if (!ok) return;
+    await FileStore.unlink();
+    render();
+    toast('Stopped saving to the file');
+  },
   'clear-sample': async () => {
     const ok = await confirmBox({ title: 'Remove the sample entries?', body: 'Sample entries and repeating entries are deleted. All limits and opening balances are reset to zero. Anything you added yourself stays.', ok: 'Remove samples', danger: true });
     if (!ok) return;
     removeSampleData(); render(); toast('Samples removed. The ledger is yours.');
   },
   erase: async () => {
-    const ok = await confirmBox({ title: 'Erase everything?', body: 'The vault and all its entries are permanently deleted from this browser. Backup files you saved are not affected.', ok: 'Erase everything', danger: true, typed: 'erase' });
+    const ok = await confirmBox({ title: 'Erase everything?', body: 'The vault and all its entries are permanently deleted from this browser, and Aurum stops saving to the ledger file. Files already on disk (the ledger file and backups) are not deleted; remove them yourself if you want them gone.', ok: 'Erase everything', danger: true, typed: 'erase' });
     if (!ok) return;
     dropPendingSave();
     Vault.erase();
+    await FileStore.unlink();
     S.data = null;
     $('#main').innerHTML = '';
     showSetup();
@@ -431,7 +505,11 @@ function wire() {
   document.addEventListener('click', e => {
     if (e.target.closest('#modal-root [data-close]')) { Modal.close(); return; }
     const g = e.target.closest('[data-gate]');
-    if (g) { if (g.dataset.gate === 'restore') restoreFromGate(); else forgotFlow(); return; }
+    if (g) {
+      const k = g.dataset.gate;
+      if (k === 'restore') restoreFromGate(); else if (k === 'open-file') openLedgerFromGate(); else forgotFlow();
+      return;
+    }
     const el = e.target.closest('[data-act]');
     if (!el || !S.data || el.closest('#modal-root')) return;
     const fn = ACT[el.dataset.act];
@@ -517,6 +595,16 @@ function wire() {
   $('#discreet-btn').addEventListener('click', () => S.data && ACT.discreet());
   $('#lock-btn').addEventListener('click', () => S.data && lock());
 
+  let fileWarned = false;
+  addEventListener('aurum:file', () => {
+    updateSeal();
+    if (S.data && FileStore.failed && !fileWarned) {
+      fileWarned = true;
+      toast(`Couldn’t write to ${FileStore.name}. Your data is still saved in this browser.`);
+    }
+    if (FileStore.active) fileWarned = false;
+  });
+
   // Midnight rollover: post repeating entries and refresh "today" markers.
   let day = today();
   setInterval(() => {
@@ -526,7 +614,7 @@ function wire() {
   }, 60e3);
 }
 
-function boot() {
+async function boot() {
   applyTheme(localStorage.getItem('aurum.theme') || 'auto');
   if (!window.isSecureContext || !window.crypto?.subtle) {
     showGate(`${hallmark}<h1 class="gate-title">Aurum</h1><p class="gate-sub">This browser won’t allow encryption on this page, so Aurum won’t open here. Open Aurum.html directly in Chrome, Edge or Firefox.</p>`);
@@ -535,6 +623,8 @@ function boot() {
   setCurrency('USD');
   shellNav();
   wire();
+  await FileStore.init();
+  updateSeal();
   if (Vault.exists()) showLock(); else showSetup();
 }
 

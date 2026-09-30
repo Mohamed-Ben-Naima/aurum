@@ -51,7 +51,7 @@ const Vault = (() => {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const pt = te.encode(JSON.stringify(obj));
     const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, s.key, pt);
-    return { app: 'aurum', v: 1, kdf: { alg: 'PBKDF2-SHA256', iter: s.iter, salt: b64(s.salt) }, iv: b64(iv), ct: b64(ct) };
+    return { app: 'aurum', v: 1, saved: Date.now(), kdf: { alg: 'PBKDF2-SHA256', iter: s.iter, salt: b64(s.salt) }, iv: b64(iv), ct: b64(ct) };
   }
 
   async function unseal(env, pass) {
@@ -72,32 +72,48 @@ const Vault = (() => {
     return { key: await derive(pass, salt, ITERATIONS), salt, iter: ITERATIONS };
   };
 
-  function write(env) {
+  /** Every save lands in two places: browser storage and, when linked, the ledger file. */
+  async function write(env) {
+    let stored = false;
     try {
       localStorage.setItem(KEY, JSON.stringify(env));
-    } catch (e) {
-      toast('Couldn’t save: this browser’s storage is full or blocked.');
-      throw e;
+      stored = true;
+    } catch {
+      if (!FileStore.active) toast('Couldn’t save: this browser’s storage is full or blocked.');
     }
+    await FileStore.write(env);
+    if (!stored && !FileStore.active) throw new Error('Nowhere to save');
   }
 
   return {
     KEY,
     valid,
     unseal,
-    exists: () => !!localStorage.getItem(KEY),
+    exists: () => !!localStorage.getItem(KEY) || FileStore.linked,
     get unlocked() { return !!session; },
 
     async create(pass, data) {
       session = await newSession(pass);
-      write(await seal(data, session));
+      await write(await seal(data, session));
     },
+    /** Opens whichever copy is newer: browser storage or the ledger file. */
     async unlock(pass) {
-      const env = read();
-      if (!env) throw Object.assign(new Error('The stored vault is damaged.'), { code: 'format' });
-      const r = await unseal(env, pass);
-      session = r.session;
-      return r.data;
+      const local = read();
+      const file = await FileStore.read();
+      const candidates = [local, file].filter(Boolean).sort((a, b) => (b.saved || 0) - (a.saved || 0));
+      if (!candidates.length) throw Object.assign(new Error('The stored vault is damaged.'), { code: 'format' });
+      let lastErr;
+      for (const env of candidates) {
+        try {
+          const r = await unseal(env, pass);
+          session = r.session;
+          if (env !== local) { try { localStorage.setItem(KEY, JSON.stringify(env)); } catch { /* file still holds it */ } }
+          return r.data;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      throw lastErr;
     },
     /** Saves are queued so writes never interleave. */
     save(data) {
@@ -109,7 +125,7 @@ const Vault = (() => {
     settle: () => chain,
     async adopt(sessionFromBackup, data) {
       session = sessionFromBackup;
-      write(await seal(data, session));
+      await write(await seal(data, session));
     },
     async verify(pass) {
       try { await unseal(read(), pass); return true; } catch { return false; }
@@ -117,7 +133,7 @@ const Vault = (() => {
     async rekey(pass, data) {
       const s = await newSession(pass);
       await chain;
-      write(await seal(data, s));
+      await write(await seal(data, s));
       session = s;
     },
     exportEnvelope: data => seal(data, session),

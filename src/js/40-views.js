@@ -365,6 +365,33 @@ VIEWS.accounts = () => {
 
 /* ───── Settings ───── */
 
+function fileRow() {
+  const name = `<b>${esc(FileStore.name)}</b>`;
+  let label, detail, actions, tone = '';
+  if (!FileStore.supported) {
+    label = 'Ledger file';
+    detail = 'This browser can’t save straight to a file. Use Chrome or Edge for that, or save backups regularly.';
+    actions = '';
+  } else if (!FileStore.linked) {
+    label = 'Save to a file';
+    detail = 'Keep the encrypted vault in a file you choose, for example Documents\\Aurum\\data. Clearing the browser can’t erase it, and a synced folder backs it up.';
+    actions = `<button class="btn primary sm" data-act="file-link">${icon('download', 'xs')} Choose file</button>`;
+  } else if (FileStore.needsPermission) {
+    label = 'Ledger file'; tone = 'warn';
+    detail = `Aurum needs your permission to keep writing to ${name}.`;
+    actions = `<button class="btn primary sm" data-act="file-allow">Allow</button><button class="btn ghost sm" data-act="file-unlink">Stop</button>`;
+  } else if (FileStore.failed) {
+    label = 'Ledger file'; tone = 'bad';
+    detail = `The last save to ${name} failed. It may have been moved or deleted. Your data is safe in this browser.`;
+    actions = `<button class="btn primary sm" data-act="file-link">Save to a new file</button><button class="btn ghost sm" data-act="file-unlink">Stop</button>`;
+  } else {
+    label = 'Ledger file'; tone = 'good';
+    detail = `Every change is encrypted and written to ${name}. Keep it in a folder that’s backed up.`;
+    actions = `<button class="btn ghost sm" data-act="file-link">Move to another file</button><button class="btn ghost sm" data-act="file-unlink">Stop</button>`;
+  }
+  return `<div class="set-row file-row" data-tone="${tone}"><span class="set-l">${label}<small>${detail}</small></span><div class="set-actions">${actions}</div></div>`;
+}
+
 VIEWS.settings = () => {
   const d = S.data, st = d.settings;
   const theme = localStorage.getItem('aurum.theme') || 'auto';
@@ -387,7 +414,7 @@ VIEWS.settings = () => {
 
     <section class="set-sec" aria-labelledby="s-sec">
       <h2 class="sh-t" id="s-sec">Privacy & security</h2>
-      <div class="assure">${icon('shield')}<p>Everything is encrypted on this device with AES-256-GCM. The key comes from your passcode (PBKDF2-SHA256, 600,000 rounds) and exists only while Aurum is unlocked. Nothing is ever sent anywhere, because this page is not allowed to connect to the internet. There’s no passcode recovery, so keep a backup.</p></div>
+      <div class="assure">${icon('shield')}<p>Everything is encrypted with AES-256-GCM before it’s stored, in this browser and in your ledger file. The key comes from your passcode (PBKDF2-SHA256, 600,000 rounds) and exists only while Aurum is unlocked. Nothing is ever sent anywhere, because this page is not allowed to connect to the internet. There’s no passcode recovery, so keep a backup.</p></div>
       <label class="set-row"><span class="set-l">Lock automatically<small>After this long without activity.</small></span><select class="sel" data-chg="autolock">${lockOpts}</select></label>
       <label class="set-row"><span class="set-l">Lock when hidden<small>Locks as soon as you switch tabs or minimise.</small></span><input type="checkbox" class="switch" data-chg="lockhide"${st.lockOnHide ? ' checked' : ''}></label>
       <label class="set-row"><span class="set-l">Hide amounts<small>Blurs figures for screen sharing or public places. Shortcut: H.</small></span><input type="checkbox" class="switch" data-chg="discreet"${st.discreet ? ' checked' : ''}></label>
@@ -402,6 +429,7 @@ VIEWS.settings = () => {
 
     <section class="set-sec" aria-labelledby="s-data">
       <h2 class="sh-t" id="s-data">Your data</h2>
+      ${fileRow()}
       <div class="set-row"><span class="set-l">Encrypted backup<small>A file only your passcode opens. Keep one somewhere safe.</small></span><div class="set-actions"><button class="btn ghost sm" data-act="backup">${icon('download', 'xs')} Save backup</button><button class="btn ghost sm" data-act="restore">${icon('upload', 'xs')} Restore</button></div></div>
       <div class="set-row"><span class="set-l">Spreadsheet export<small>A readable CSV file. It is not encrypted.</small></span><button class="btn ghost sm" data-act="csv">${icon('download', 'xs')} Export CSV</button></div>
       ${d.sample ? `<div class="set-row"><span class="set-l">Sample entries<small>Clears the example entries, limits and opening balances.</small></span><button class="btn ghost sm" data-act="clear-sample">Remove samples</button></div>` : ''}

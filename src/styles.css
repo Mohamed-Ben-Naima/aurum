@@ -729,6 +729,16 @@ kbd {
 .set-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .set-sub { font-size: 13px; color: var(--ink-3); margin: 14px 0 8px; }
 .danger-row .set-l { color: var(--neg); }
+.file-row .set-l small b { color: var(--ink); font-weight: 600; }
+.file-row[data-tone="good"] > .set-l { color: var(--pos); }
+.file-row[data-tone="warn"] > .set-l { color: var(--warn); }
+.file-row[data-tone="bad"] > .set-l { color: var(--neg); }
+.file-line { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 14px; font-size: 12.5px; color: var(--ink-3); }
+.file-line .i { color: var(--pos); }
+.seal[data-tone="warn"] .seal-dot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 20%, transparent); }
+.seal[data-tone="bad"] .seal-dot { background: var(--neg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--neg) 20%, transparent); }
+.seal { min-width: 0; }
+.seal span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assure {
   display: flex; gap: 14px; align-items: flex-start;
   padding: 16px 18px;
