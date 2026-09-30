@@ -24,21 +24,70 @@ const DEFAULT_CATEGORIES = [
 const ACCOUNT_KINDS = { bank: 'Bank', card: 'Card', cash: 'Cash', savings: 'Savings' };
 const ACCOUNT_TONES = ['#94733A', '#6E9F7F', '#6F8FA6', '#A77A9A', '#C08A5B', '#5E9A95', '#8C7BA6', '#9A8C7A'];
 
-// [code, name, rough size of a typical amount relative to USD — used only for sample entries]
-const CURRENCIES = [
-  ['USD', 'US dollar', 1], ['EUR', 'Euro', 1], ['GBP', 'British pound', 0.8], ['MAD', 'Moroccan dirham', 10],
-  ['CAD', 'Canadian dollar', 1.35], ['CHF', 'Swiss franc', 0.9], ['AED', 'UAE dirham', 3.7], ['SAR', 'Saudi riyal', 3.75],
-  ['TND', 'Tunisian dinar', 3], ['DZD', 'Algerian dinar', 135], ['EGP', 'Egyptian pound', 48], ['XOF', 'West African CFA franc', 600],
-  ['TRY', 'Turkish lira', 33], ['INR', 'Indian rupee', 83], ['JPY', 'Japanese yen', 150], ['CNY', 'Chinese yuan', 7],
-  ['AUD', 'Australian dollar', 1.5], ['BRL', 'Brazilian real', 5], ['MXN', 'Mexican peso', 18], ['SEK', 'Swedish krona', 10],
-];
+/* ───── Currencies: every current ISO 4217 currency, named in plain English ───── */
+
+const ISO_CURRENCIES = (
+  'AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF ' +
+  'CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG ' +
+  'HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA ' +
+  'MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD ' +
+  'RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX ' +
+  'USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER ZAR ZMW'
+).split(' ');
+
+/** Shown first, in this order; the rest follow alphabetically. */
+const COMMON_CURRENCIES = ['TND', 'EUR', 'USD', 'MAD', 'DZD', 'LYD', 'EGP', 'GBP', 'AED', 'SAR', 'QAR', 'CAD', 'CHF', 'TRY', 'XOF'];
+
+// Rough size of a typical amount relative to USD; only used to make sample entries look realistic.
+const SAMPLE_SCALE = {
+  EUR: 1, GBP: 0.8, CHF: 0.9, CAD: 1.35, AUD: 1.5, TND: 3, MAD: 10, DZD: 135, LYD: 4.8, EGP: 48, AED: 3.7, SAR: 3.75,
+  QAR: 3.6, KWD: 0.3, BHD: 0.38, OMR: 0.38, JOD: 0.7, XOF: 600, XAF: 600, TRY: 33, INR: 83, PKR: 280, JPY: 150,
+  CNY: 7, KRW: 1350, BRL: 5, MXN: 18, SEK: 10, NOK: 10, DKK: 7, PLN: 4, CZK: 23, HUF: 360, RUB: 90, NGN: 1500,
+  ZAR: 18, KES: 130, IDR: 15500, VND: 25000, THB: 35, PHP: 56,
+};
+
+const currencyName = (() => {
+  let dn = null;
+  try { dn = new Intl.DisplayNames(['en'], { type: 'currency' }); } catch { /* old browser */ }
+  return code => {
+    const n = dn?.of(code) || code;
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  };
+})();
+
+const CURRENCIES = ISO_CURRENCIES
+  .filter(c => { try { new Intl.NumberFormat('en', { style: 'currency', currency: c }); return true; } catch { return false; } })
+  .map(c => [c, currencyName(c)])
+  .sort((a, b) => a[1].localeCompare(b[1]));
 const CURRENCY_CODES = new Set(CURRENCIES.map(c => c[0]));
 
+/** <option>s for a currency <select>: "Tunisian dinar (TND)", common ones grouped first. */
+function currencyOptions(selected) {
+  const opt = ([c, n]) => `<option value="${c}"${c === selected ? ' selected' : ''}>${esc(n)} (${c})</option>`;
+  const common = COMMON_CURRENCIES.filter(c => CURRENCY_CODES.has(c)).map(c => [c, currencyName(c)]);
+  return `<optgroup label="Common">${common.map(opt).join('')}</optgroup>`
+    + `<optgroup label="All currencies">${CURRENCIES.filter(([c]) => !COMMON_CURRENCIES.includes(c)).map(opt).join('')}</optgroup>`;
+}
+
+/** Best guess from the computer's time zone, then its language region. */
 function guessCurrency() {
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* ignore */ }
+  const byZone = {
+    'Africa/Tunis': 'TND', 'Africa/Casablanca': 'MAD', 'Africa/El_Aaiun': 'MAD', 'Africa/Algiers': 'DZD',
+    'Africa/Tripoli': 'LYD', 'Africa/Cairo': 'EGP', 'Africa/Dakar': 'XOF', 'Africa/Abidjan': 'XOF', 'Asia/Dubai': 'AED',
+    'Asia/Riyadh': 'SAR', 'Asia/Qatar': 'QAR', 'Asia/Kuwait': 'KWD', 'Europe/Istanbul': 'TRY', 'Europe/London': 'GBP',
+    'Europe/Zurich': 'CHF', 'Asia/Tokyo': 'JPY', 'Asia/Kolkata': 'INR', 'Asia/Shanghai': 'CNY', 'America/Toronto': 'CAD',
+  };
+  if (byZone[tz]) return byZone[tz];
+  const euroZones = ['Paris', 'Berlin', 'Madrid', 'Rome', 'Amsterdam', 'Brussels', 'Lisbon', 'Vienna', 'Dublin', 'Helsinki', 'Athens', 'Luxembourg'];
+  if (euroZones.some(z => tz === 'Europe/' + z)) return 'EUR';
+  if (/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage)$/.test(tz)) return 'USD';
+
   const region = (LOCALE.split('-')[1] || '').toUpperCase();
   const map = {
     US: 'USD', GB: 'GBP', MA: 'MAD', CA: 'CAD', CH: 'CHF', AE: 'AED', SA: 'SAR', TN: 'TND', DZ: 'DZD', EG: 'EGP',
-    SN: 'XOF', CI: 'XOF', TR: 'TRY', IN: 'INR', JP: 'JPY', CN: 'CNY', AU: 'AUD', BR: 'BRL', MX: 'MXN', SE: 'SEK',
+    LY: 'LYD', SN: 'XOF', CI: 'XOF', TR: 'TRY', IN: 'INR', JP: 'JPY', CN: 'CNY', AU: 'AUD', BR: 'BRL', MX: 'MXN', SE: 'SEK',
   };
   const euro = ['FR', 'DE', 'ES', 'IT', 'NL', 'BE', 'PT', 'IE', 'AT', 'FI', 'GR', 'LU', 'SK', 'SI', 'EE', 'LV', 'LT', 'HR', 'MT', 'CY'];
   return map[region] || (euro.includes(region) ? 'EUR' : 'USD');
@@ -374,7 +423,7 @@ function mulberry32(a) {
 
 function addSampleData(data) {
   setCurrency(data.profile.currency);
-  const mult = (CURRENCIES.find(c => c[0] === data.profile.currency) || [0, 0, 1])[2];
+  const mult = SAMPLE_SCALE[data.profile.currency] || 1;
   const rnd = mulberry32(930);
   const r = (a, b) => a + rnd() * (b - a);
   const pick = list => list[Math.floor(rnd() * list.length)];

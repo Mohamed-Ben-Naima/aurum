@@ -99,7 +99,7 @@ function showSetup() {
     <form id="setup" class="gate-form" novalidate>
       <div class="row2">
         <label class="fld"><span>Your first name</span><input class="in" id="su-name" maxlength="40" autocomplete="given-name" placeholder="Optional" autofocus></label>
-        <label class="fld"><span>Currency</span><select class="sel" id="su-cur">${CURRENCIES.map(([c, n]) => `<option value="${c}"${c === cur ? ' selected' : ''}>${c}, ${esc(n)}</option>`).join('')}</select></label>
+        <label class="fld"><span>Currency</span><select class="sel" id="su-cur">${currencyOptions(cur)}</select></label>
       </div>
       <label class="fld"><span>Passcode</span><input class="in" type="password" id="su-pass" autocomplete="new-password" minlength="6" placeholder="At least 6 characters"></label>
       <div class="strength" id="su-str" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -461,7 +461,11 @@ const CHG = {
     toast(c.limit ? `${c.name}: limit set to ${money(c.limit)}` : `${c.name}: limit removed`);
   },
   name: el => { S.data.profile.name = el.value.trim().slice(0, 40); changed(); toast('Name saved'); },
-  currency: el => { S.data.profile.currency = el.value; setCurrency(el.value); changed(); render(); toast(`Showing amounts in ${el.value}`); },
+  currency: el => {
+    if (!CURRENCY_CODES.has(el.value)) return;
+    S.data.profile.currency = el.value; setCurrency(el.value); changed(); render();
+    toast(`Showing amounts in ${currencyName(el.value)}`);
+  },
   autolock: el => { S.data.settings.autoLock = +el.value; changed(); bumpIdle(); toast(+el.value ? `Locks after ${el.value} min without activity` : 'Auto-lock is off'); },
   lockhide: el => { S.data.settings.lockOnHide = el.checked; changed(); },
   discreet: el => { S.data.settings.discreet = el.checked; setDiscreet(el.checked); changed(); },

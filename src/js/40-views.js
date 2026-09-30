@@ -395,7 +395,7 @@ function fileRow() {
 VIEWS.settings = () => {
   const d = S.data, st = d.settings;
   const theme = localStorage.getItem('aurum.theme') || 'auto';
-  const curOpts = CURRENCIES.map(([c, n]) => `<option value="${c}"${c === d.profile.currency ? ' selected' : ''}>${c}, ${esc(n)}</option>`).join('');
+  const curOpts = currencyOptions(d.profile.currency);
   const lockOpts = [[1, '1 minute'], [5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [0, 'Never']].map(([v, l]) => `<option value="${v}"${st.autoLock === v ? ' selected' : ''}>${l}</option>`).join('');
   const catList = kind => d.categories.filter(c => c.kind === kind).map(c => `<button class="chip" data-act="cat-edit" data-id="${esc(c.id)}"><i class="dot" data-c="${esc(c.color)}"></i>${esc(c.name)}</button>`).join('');
   return `<header class="vh"><div class="vh-main"><p class="vh-sub">Settings</p><h1 class="vh-title">Your vault</h1></div></header>
